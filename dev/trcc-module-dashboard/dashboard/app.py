@@ -310,7 +310,12 @@ class CompositeDashboardRenderer:
             left_img = self._bytes_to_image(raw_left, self._left_size)
             if left_img is not None:
                 canvas.alpha_composite(left_img, (0, 0))
-            rings_img = self._render_rings(rings_gauges, values, pal, ring_focus, canvas)
+            # Шрифт легенды колец берём из линейного: фактический кегль/жирность
+            # подписей (после рендера линейного уже есть геометрия раскладки).
+            legend_font = self._ring_legend_font(shared_gauges)
+            rings_img = self._render_rings(
+                rings_gauges, values, pal, ring_focus, canvas, legend_font
+            )
             if rings_img is not None:
                 canvas.alpha_composite(rings_img, (self._rings_x, self._rings_y))
         return canvas.tobytes()
@@ -418,7 +423,9 @@ class CompositeDashboardRenderer:
         """Дополняет фокус колец нулями до числа столбцов линейного (индексы совпадают)."""
         return list(ring_focus) + [0.0] * max(0, total - len(ring_focus))
 
-    def _render_rings(self, setup, values, pal, focus, canvas=None) -> Image.Image | None:
+    def _render_rings(
+        self, setup, values, pal, focus, canvas=None, legend_font=None
+    ) -> Image.Image | None:
         try:
             from activityrings.rings import gauge_ring_bases, render_gauge_rings
             from activityrings.rings_layout import SelectionRingsLayoutManager
@@ -428,6 +435,7 @@ class CompositeDashboardRenderer:
             log.warning("dashboard: composite rings unavailable: %s", exc)
             return None
         entries: list[tuple[str, str, tuple[int, int, int], float]] = []
+        value_texts: list[str] = []
         progress: dict[str, float] = {}
         for gauge in setup:
             gid = gauge.get("id", "")
@@ -441,11 +449,16 @@ class CompositeDashboardRenderer:
             else:
                 fraction = 0.0
             fraction = max(0.0, min(1.0, fraction))
+            if isinstance(raw, (int, float)):
+                value_text = f"{raw:.0f}{gauge.get('unit', '')}"
+            else:
+                value_text = "n/a"
             if self._value_palette_on:
                 color = tuple(value_color(fraction))
             else:
                 color = tuple(pal.get("accent") or (250, 250, 250))
             entries.append((ring_key, gauge.get("label", ""), color, 1.0))
+            value_texts.append(value_text)
             progress[ring_key] = fraction
         if not entries:
             return None
@@ -457,6 +470,7 @@ class CompositeDashboardRenderer:
         # (внутреннее) кольцо, последний — внешнее.  Раскладчик колец делает первым
         # внешнее кольцо, поэтому разворачиваем и порядок колец, и фокус.
         entries_for_rings = list(reversed(entries))
+        value_texts_for_rings = list(reversed(value_texts))
         focus_for_rings = list(reversed(focus))
         margin_px = round(COMPOSITE_RINGS_MARGIN_MM * self._px_per_mm)
         gap_mm = _optional_float_env("HARDWARESCREEN_RINGS_GAP_MM")
@@ -493,35 +507,48 @@ class CompositeDashboardRenderer:
         except Exception as exc:  # noqa: BLE001 - слишком много датчиков и т.п.
             log.warning("dashboard: cannot render gauge rings: %s", exc)
             return None
-        if self._ring_legend_on and canvas is not None:
-            self._draw_ring_legend(canvas, entries_for_rings, measured.outer_radius)
+        if self._ring_legend_on and canvas is not None and legend_font is not None:
+            self._draw_ring_legend(
+                canvas, entries_for_rings, measured.outer_radius, legend_font,
+                value_texts_for_rings,
+            )
         return ring_img
 
-    def _draw_ring_legend(self, canvas, entries_for_rings, outer_radius) -> None:
+    def _ring_legend_font(self, shared_gauges):
+        """Шрифт легенды колец из линейного (кегль/жирность подписей) либо ``None``."""
+        if not self._ring_legend_on:
+            return None
+        labels = [gauge.get("label", "") for gauge in shared_gauges]
+        try:
+            return self._linear.legend_font(labels)
+        except Exception as exc:  # noqa: BLE001 - шрифт не критичен, без него просто нет подписей
+            log.warning("dashboard: ring legend font unavailable: %s", exc)
+            return None
+
+    def _draw_ring_legend(
+        self, canvas, entries_for_rings, outer_radius, legend_font, value_texts=None
+    ) -> None:
         """Рисует круговую легенду колец на ``canvas`` (полный RGBA-оверлей).
 
-        Подписи датчиков (по одной на кольцо) размещаются на окружности радиусом
-        ``outer_radius + 1 см`` вокруг центра колец; подложки — цвет датчика с
-        непрозрачностью ~0.9, текст — тем же шрифтом, что подписи линейного индикатора.
+        Подписи датчиков (по одной на кольцо, вида ``label: value``) размещаются на
+        окружности радиусом ``outer_radius + 1 см`` вокруг центра колец; подложки —
+        цвет датчика с непрозрачностью ~0.9, текст — тем же шрифтом и жирностью, что
+        подписи линейного (``legend_font`` = ``(резолвленный шрифт, кегль, обводка,
+        трекинг)``) и пристыкован к левому краю подложки; ширина подложки фиксируется
+        по зарезервированной зоне значения (``value_texts``), чтобы не «прыгала».
         """
         from activityrings.rings_legend import (  # noqa: PLC0415
-            CircleLegendLayoutManager,
-            RING_LEGEND_BACKDROP_CORNER_FRACTION,
             RING_LEGEND_LABEL_PAD_MM,
             RING_LEGEND_RADIUS_CLEARANCE_MM,
+            CircleLegendLayoutManager,
         )
 
-        font = self._linear.legend_font()
-        if font is None:
-            return
+        font, _font_size, stroke_px, spacing_px = legend_font
         rings_side = int(self._rings_size[0])
         center = (self._rings_x + rings_side / 2.0, self._rings_y + rings_side / 2.0)
         legend_radius = outer_radius + RING_LEGEND_RADIUS_CLEARANCE_MM * self._px_per_mm
         labels = [entry[1] for entry in entries_for_rings]
         colors = [tuple(entry[2]) for entry in entries_for_rings]
-        corner_radius_px = round(
-            RING_LEGEND_BACKDROP_CORNER_FRACTION * self._linear.legend_font_size()
-        )
         manager = CircleLegendLayoutManager(
             center=center,
             radius=legend_radius,
@@ -530,10 +557,10 @@ class CompositeDashboardRenderer:
             font=font,
             text_color=RING_LEGEND_TEXT_COLOR,
             padding_px=RING_LEGEND_LABEL_PAD_MM * self._px_per_mm,
-            corner_radius_px=corner_radius_px,
-            letter_spacing_px=float(self._linear.legend_letter_spacing_px()),
+            letter_spacing_px=float(spacing_px),
+            text_stroke_px=float(stroke_px),
         )
-        manager.render(canvas, labels, colors)
+        manager.render(canvas, labels, colors, list(value_texts) if value_texts else None)
 
 
 class DashboardModule(BaseModule, key=_KEY):

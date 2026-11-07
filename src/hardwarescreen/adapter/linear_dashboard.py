@@ -685,24 +685,29 @@ class LinearDashboardRenderer:
         )
         return self._font_resolver
 
-    def legend_font(self):
-        """Пилотный ``PIL.ImageFont`` легенды колец — как у подписей линейного.
+    def legend_font(self, labels: list[str] | None = None):
+        """Шрифт легенды колец: ``(PIL-шрифт, кегль, обводка, трекинг)``.
 
-        Использует то же семейство и кегль (``_label_font_px``), что подписи над
-        столбцами линейного индикатора, чтобы легенда кругов рисовалась «тем же
-        шрифтом».  Возвращает ``None``, если резолвер не смог подобрать глиф.
+        Кегль берётся тем же путём, что и подписи линейного индикатора
+        (``_shared_font_size`` по геометрии его раскладки), а «жирность» —
+        ``_text_stroke`` (та же утолщающая обводка).  ``labels`` — полный набор
+        подписей линейного (пустые отбрасываются).  ``None``, если раскладка ещё не
+        измерена (нет столбцов) — тогда легенда не рисуется.
         """
-        resolver = self._ensure_font_tools()
-        spec_cls = self._font_spec_cls
-        return resolver.resolve(spec_cls(self._label_font_family, self._label_font_px))
-
-    def legend_letter_spacing_px(self) -> int:
-        """Межсимвольный интервал (px) для легенды колец, как у подписей линейного."""
-        return self._letter_spacing(self._label_font_px)
-
-    def legend_font_size(self) -> int:
-        """Кегль (px) легенды колец — как у подписей линейного."""
-        return self._label_font_px
+        self._ensure_font_tools()
+        family = self._label_font_family
+        label_list = [label for label in (labels or []) if label and label.strip()]
+        n = len(labels or [])  # число столбцов = числу подписей (включая пустые)
+        if n < 1:
+            return None
+        geometry = self._layout.measure(
+            self._size[0], self._size[1], n, None, vertical=self._bar_vertical
+        ).geometry
+        size = self._shared_font_size(label_list, family, geometry, self._bar_vertical)
+        font = self._font_resolver.resolve(self._font_spec_cls(family, size))
+        stroke = self._text_stroke(size, self._label_text_bold, self._label_text_bold_scale)
+        spacing = self._letter_spacing(size)
+        return font, size, stroke, spacing
 
     def _column_text_bounds(self, geometry, vertical: bool) -> tuple[float, float]:
         """(ширина, высота) зоны текста: ширина — столбца, высота — доля его высоты.
