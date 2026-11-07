@@ -685,6 +685,25 @@ class LinearDashboardRenderer:
         )
         return self._font_resolver
 
+    def legend_font(self):
+        """Пилотный ``PIL.ImageFont`` легенды колец — как у подписей линейного.
+
+        Использует то же семейство и кегль (``_label_font_px``), что подписи над
+        столбцами линейного индикатора, чтобы легенда кругов рисовалась «тем же
+        шрифтом».  Возвращает ``None``, если резолвер не смог подобрать глиф.
+        """
+        resolver = self._ensure_font_tools()
+        spec_cls = self._font_spec_cls
+        return resolver.resolve(spec_cls(self._label_font_family, self._label_font_px))
+
+    def legend_letter_spacing_px(self) -> int:
+        """Межсимвольный интервал (px) для легенды колец, как у подписей линейного."""
+        return self._letter_spacing(self._label_font_px)
+
+    def legend_font_size(self) -> int:
+        """Кегль (px) легенды колец — как у подписей линейного."""
+        return self._label_font_px
+
     def _column_text_bounds(self, geometry, vertical: bool) -> tuple[float, float]:
         """(ширина, высота) зоны текста: ширина — столбца, высота — доля его высоты.
 
