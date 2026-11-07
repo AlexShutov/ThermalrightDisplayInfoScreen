@@ -181,6 +181,45 @@ def _composite_regions(size: tuple[int, int], px_per_mm: float) -> dict:
     }
 
 
+# --- Легенда колец (надписи датчиков вокруг кольцевой группы) ---
+# Легенда доступна ТОЛЬКО в композите «линейный слева + кольца справа» — это её
+# владелец.  Сторона определяется автоматически по положению колец в панели либо
+# переопределяется через ``HARDWARESCREEN_RINGS_LEGEND_SIDE`` (``left/right/both``).
+# Цвет текста — как у подписей линейного (белый); подложка — цвет датчика с
+# непрозрачностью ~0.9 (значения берутся из сабмодуля `activityrings.rings_legend`).
+RING_LEGEND_TEXT_COLOR = (255, 255, 255)
+
+
+def _ring_legend_enabled() -> bool:
+    """Включена ли легенда колец (``HARDWARESCREEN_RINGS_LEGEND``, по умолчанию ``1``)."""
+    return _env_flag("HARDWARESCREEN_RINGS_LEGEND", True)
+
+
+def _ring_legend_side(size: tuple[int, int], region: dict, override: str | None):
+    """Определяет сторону легенды: LEFT/RIGHT/BOTH по положению колец в панели.
+
+    Если задан ``override`` (``HARDWARESCREEN_RINGS_LEGEND_SIDE``) — используем его
+    (см. ``parse_legend_placement``).  Иначе: кольца прижаты к ПРАВОМУ краю → свободна
+    левая сторона (``LEFT``); к ЛЕВОМУ краю → ``RIGHT``; когда места хватает и там, и
+    там (кольца по центру) → ``BOTH``.
+    """
+    from activityrings.rings_legend import LegendPlacement, parse_legend_placement  # noqa: PLC0415
+
+    parsed = parse_legend_placement(override)
+    if parsed is not None:
+        return parsed
+    panel_w = int(size[0])
+    rings_x = int(region["rings_x"])
+    rings_side = int(region["rings_size"][0])
+    left_space = rings_x
+    right_space = max(0, panel_w - (rings_x + rings_side))
+    if right_space <= 0 and left_space > 0:
+        return LegendPlacement.LEFT
+    if left_space <= 0 and right_space > 0:
+        return LegendPlacement.RIGHT
+    return LegendPlacement.BOTH
+
+
 class _BridgeFrameSource(FrameSource):
     """Adapts our raw-RGB DashboardSource into a trcc ``RawFrame``."""
 
@@ -222,6 +261,8 @@ class CompositeDashboardRenderer:
         ring_start_corner_fraction: float = 0.5,
         ring_end_corner_fraction: float = 0.0,
         ring_max_gauges: int | None = None,
+        ring_legend: bool = True,
+        ring_legend_side: str | None = None,
     ):
         self._linear = linear
         self._size = (int(size[0]), int(size[1]))
@@ -240,6 +281,10 @@ class CompositeDashboardRenderer:
         # (по умолчанию), с возможностью отдельно переопределить через env.
         self._ring_start_corner = ring_start_corner_fraction
         self._ring_end_corner = ring_end_corner_fraction
+        # Легенда колец: выключить/включить и сторона (LEFT/RIGHT/BOTH) — определяется
+        # по положению колец в панели либо через ``HARDWARESCREEN_RINGS_LEGEND_SIDE``.
+        self._ring_legend_on = ring_legend
+        self._ring_legend_side = _ring_legend_side(self._size, regions, ring_legend_side)
         # Общий драйвер выделения для колец И линейного (одинаковые случайные датчики
         # на обоих графиках).  Создаётся лениво при первом рендере (``common.selection``
         # импортируем позже — он headless, но живёт в сабмодуле).
@@ -265,7 +310,7 @@ class CompositeDashboardRenderer:
             left_img = self._bytes_to_image(raw_left, self._left_size)
             if left_img is not None:
                 canvas.alpha_composite(left_img, (0, 0))
-            rings_img = self._render_rings(rings_gauges, values, pal, ring_focus)
+            rings_img = self._render_rings(rings_gauges, values, pal, ring_focus, canvas)
             if rings_img is not None:
                 canvas.alpha_composite(rings_img, (self._rings_x, self._rings_y))
         return canvas.tobytes()
@@ -373,9 +418,10 @@ class CompositeDashboardRenderer:
         """Дополняет фокус колец нулями до числа столбцов линейного (индексы совпадают)."""
         return list(ring_focus) + [0.0] * max(0, total - len(ring_focus))
 
-    def _render_rings(self, setup, values, pal, focus) -> Image.Image | None:
+    def _render_rings(self, setup, values, pal, focus, canvas=None) -> Image.Image | None:
         try:
-            from activityrings.rings import render_gauge_rings
+            from activityrings.rings import gauge_ring_bases, render_gauge_rings
+            from activityrings.rings_layout import SelectionRingsLayoutManager
 
             from hardwarescreen.adapter.dashboard import value_color
         except Exception as exc:  # noqa: BLE001 - кольца опциональны
@@ -421,16 +467,24 @@ class CompositeDashboardRenderer:
         if inner_radius_mm is None:
             inner_radius_mm = RINGS_INNER_RADIUS_MM
         inner_radius_px = round(inner_radius_mm * self._px_per_mm)
+        # Единый раскладчик колец: он же даёт ``outer_radius`` (внешний край самого
+        # внешнего кольца), от которого отсчитываем радиус окружности легенды.
+        manager = SelectionRingsLayoutManager(
+            ring_bases=gauge_ring_bases(entries_for_rings),
+            outer_fraction=COMPOSITE_RINGS_OUTER_FRACTION,
+            edge_margin=float(margin_px),
+            ring_gap_px=float(gap_px),
+            inner_radius=float(inner_radius_px),
+        )
+        rings_side = int(self._rings_size[0])
+        measured = manager.measure(rings_side, None, focus_for_rings)
         try:
-            return render_gauge_rings(
+            ring_img = render_gauge_rings(
                 entries_for_rings,
                 self._rings_size,
                 progress=progress,
                 focus=focus_for_rings,
-                outer_fraction=COMPOSITE_RINGS_OUTER_FRACTION,
-                edge_margin=float(margin_px),
-                gap_px=float(gap_px),
-                inner_radius_px=float(inner_radius_px),
+                layout_manager=manager,
                 track_color=tuple(pal.get("muted") or (0, 0, 0)),
                 start_corner_fraction=self._ring_start_corner,
                 end_corner_fraction=self._ring_end_corner,
@@ -439,6 +493,47 @@ class CompositeDashboardRenderer:
         except Exception as exc:  # noqa: BLE001 - слишком много датчиков и т.п.
             log.warning("dashboard: cannot render gauge rings: %s", exc)
             return None
+        if self._ring_legend_on and canvas is not None:
+            self._draw_ring_legend(canvas, entries_for_rings, measured.outer_radius)
+        return ring_img
+
+    def _draw_ring_legend(self, canvas, entries_for_rings, outer_radius) -> None:
+        """Рисует круговую легенду колец на ``canvas`` (полный RGBA-оверлей).
+
+        Подписи датчиков (по одной на кольцо) размещаются на окружности радиусом
+        ``outer_radius + 1 см`` вокруг центра колец; подложки — цвет датчика с
+        непрозрачностью ~0.9, текст — тем же шрифтом, что подписи линейного индикатора.
+        """
+        from activityrings.rings_legend import (  # noqa: PLC0415
+            CircleLegendLayoutManager,
+            RING_LEGEND_BACKDROP_CORNER_FRACTION,
+            RING_LEGEND_LABEL_PAD_MM,
+            RING_LEGEND_RADIUS_CLEARANCE_MM,
+        )
+
+        font = self._linear.legend_font()
+        if font is None:
+            return
+        rings_side = int(self._rings_size[0])
+        center = (self._rings_x + rings_side / 2.0, self._rings_y + rings_side / 2.0)
+        legend_radius = outer_radius + RING_LEGEND_RADIUS_CLEARANCE_MM * self._px_per_mm
+        labels = [entry[1] for entry in entries_for_rings]
+        colors = [tuple(entry[2]) for entry in entries_for_rings]
+        corner_radius_px = round(
+            RING_LEGEND_BACKDROP_CORNER_FRACTION * self._linear.legend_font_size()
+        )
+        manager = CircleLegendLayoutManager(
+            center=center,
+            radius=legend_radius,
+            view_size=self._size,
+            placement=self._ring_legend_side,
+            font=font,
+            text_color=RING_LEGEND_TEXT_COLOR,
+            padding_px=RING_LEGEND_LABEL_PAD_MM * self._px_per_mm,
+            corner_radius_px=corner_radius_px,
+            letter_spacing_px=float(self._linear.legend_letter_spacing_px()),
+        )
+        manager.render(canvas, labels, colors)
 
 
 class DashboardModule(BaseModule, key=_KEY):
@@ -557,6 +652,8 @@ class DashboardModule(BaseModule, key=_KEY):
                         renderer_kwargs["fill_corner_fraction"], 0.0,
                     ),
                     ring_max_gauges=_rings_max_gauges(COMPOSITE_RINGS_MAX_GAUGES),
+                    ring_legend=_ring_legend_enabled(),
+                    ring_legend_side=os.environ.get("HARDWARESCREEN_RINGS_LEGEND_SIDE"),
                 )
             return LinearDashboardRenderer(size, background=bg_image, **renderer_kwargs)
         log.info("dashboard: using Pillow renderer (HARDWARESCREEN_RENDERER=%s)", mode)
