@@ -154,10 +154,13 @@ class TrccAppliedState:
         except (OSError, ValueError):
             return None
         device = (data.get("devices", {}) or {}).get(device_key, {})
-        # ``background_path`` is the video actually played (a cloud theme or a
-        # single-video baked clip); ``current_theme`` can lag it (the folder the
-        # user last browsed), so the played video wins.
-        ref = device.get("background_path") or device.get("current_theme")
+        # Выбранный фон — видео/картинка, которую реально играет панель (облачная
+        # тема или запечённый клип), важнее отстающего ``current_theme`` (папки,
+        # которую пользователь открывал последней).  Новая схема trcc хранит выбор
+        # в ``background`` (``{"kind": ..., "path": ...}``), старая — в ``background_path``.
+        background = device.get("background")
+        nested_path = background.get("path") if isinstance(background, dict) else None
+        ref = nested_path or device.get("background_path") or device.get("current_theme")
         return _parse_theme_ref(ref)
 
 

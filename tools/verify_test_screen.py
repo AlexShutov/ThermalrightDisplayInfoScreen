@@ -176,6 +176,20 @@ def child_environment(snapshot: Snapshot) -> dict[str, str]:
     return environment
 
 
+def background_path_from_device(device: dict[str, Any]) -> str:
+    """Путь фона устройства из конфига trcc.
+
+    Новая схема хранит выбор в ``background`` (``{"kind": ..., "path": ...}``),
+    старая — в ``background_path``; читаем обе.
+    """
+    background = device.get("background")
+    if isinstance(background, dict):
+        path = background.get("path")
+        if path:
+            return str(path)
+    return str(device.get("background_path") or "")
+
+
 def read_json(path: Path) -> dict[str, Any] | None:
     """Читает JSON-объект из *path*; ``None`` при отсутствии/ошибке."""
     try:
@@ -826,7 +840,11 @@ def _check_trcc_status(snapshot: Snapshot) -> CheckResult:
     devices = config.get("devices") if isinstance(config.get("devices"), dict) else {}
     config_device = devices.get(snapshot.device_key) if isinstance(devices, dict) else {}
     config_device = config_device if isinstance(config_device, dict) else {}
-    background_path = lcd.get("background_path") or config_device.get("background_path") or ""
+    background_path = (
+        lcd.get("background_file")
+        or lcd.get("background_path")
+        or background_path_from_device(config_device)
+    )
     expected_suffix = f"{snapshot.theme}.mp4"
     problems: list[str] = []
     if lcd.get("key") != snapshot.device_key:

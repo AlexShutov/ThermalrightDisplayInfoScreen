@@ -100,6 +100,16 @@ def test_trcc_applied_prefers_background_path_over_stale_current_theme(tmp_path)
     assert TrccAppliedState(str(p)).applied("0416:5408") == ("d046", 100)
 
 
+def test_trcc_applied_reads_nested_background_path(tmp_path):
+    # Схема trcc 9.12.9: выбор фона лежит в background.path, current_theme может отставать.
+    p = tmp_path / "trcc.json"
+    p.write_text(json.dumps({"devices": {"0416:5408": {
+        "current_theme": "single-video/a014_brightness_adjusted_19",
+        "background": {"kind": "video", "path": "trcc/data/web/1920440/e054.mp4"},
+    }}}))
+    assert TrccAppliedState(str(p)).applied("0416:5408") == ("e054", 100)
+
+
 def test_applier_cloud_load_vs_baked(tmp_path):
     raw = tmp_path / "clip.mp4"
     raw.write_bytes(b"x")

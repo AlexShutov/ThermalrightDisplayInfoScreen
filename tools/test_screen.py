@@ -511,9 +511,9 @@ def apply_theme(snapshot: Snapshot) -> None:
         devices = devices if isinstance(devices, dict) else {}
         device = devices.get(snapshot.device_key)
         device = device if isinstance(device, dict) else {}
-        background_path = str(device.get("background_path") or "")
+        background_path = screen_check.background_path_from_device(device)
         if background_path.endswith(f"{snapshot.theme}.mp4"):
-            log_step(f"trcc.json: background_path={background_path}")
+            log_step(f"trcc.json: фон={background_path}")
             return
         time.sleep(THEME_CONFIRM_POLL_S)
     raise ScreenError(
