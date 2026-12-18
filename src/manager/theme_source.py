@@ -20,7 +20,7 @@ import re
 import sqlite3
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from .config import Config
@@ -170,10 +170,18 @@ class TrccThemeApplier:
         *,
         trcc_cmd: Sequence[str] = ("trcc",),
         run: RunFn | None = None,
+        env: Mapping[str, str] | None = None,
+        state_file: str | None = None,
     ) -> None:
         self._device_key = device_key
         self._trcc_cmd = tuple(trcc_cmd)
-        self._run = run or _default_run
+        self._subprocess_env = _subprocess_environment(env, state_file)
+        # Инжектированный раннер сохраняет сигнатуру RunFn(args); для дефолтного
+        # раннера env передаём через замыкание, чтобы авто-старт демона из CLI
+        # получил наш композит и STATE_FILE.
+        self._run: RunFn = run or (
+            lambda cmd: _default_run(cmd, env=self._subprocess_env)
+        )
 
     def apply(self, selection: ThemeSelection) -> bool:
         """Apply *selection*; True when the command ran without raising."""
@@ -271,7 +279,13 @@ def build_reconciler(cfg: Config, *, run: RunFn | None = None) -> ThemeReconcile
         json_path = os.path.expanduser(json_path)
     source = SettingsDbThemeSource(db_path)
     applied = TrccAppliedState(json_path)
-    applier = TrccThemeApplier(settings.device_key, trcc_cmd=settings.trcc_cmd, run=run)
+    applier = TrccThemeApplier(
+        settings.device_key,
+        trcc_cmd=settings.trcc_cmd,
+        run=run,
+        env=settings.env,
+        state_file=cfg.state_file,
+    )
     return ThemeReconciler(
         source,
         applied,
@@ -281,11 +295,34 @@ def build_reconciler(cfg: Config, *, run: RunFn | None = None) -> ThemeReconcile
     )
 
 
-def _default_run(args: Sequence[str]) -> object:
+def _subprocess_environment(
+    extra_env: Mapping[str, str] | None,
+    state_file: str | None,
+) -> dict[str, str]:
+    """Собирает env для дочернего trcc CLI: os.environ + снимок композита.
+
+    ``HARDWARESCREEN_STATE_FILE`` всегда добавляется как абсолютный путь из
+    ``Config.state_file`` — так авто-старт ``trcc daemon`` из менеджера получает
+    тот же state file, что и наш демон.
+    """
+    environment = dict(os.environ)
+    for key, value in (extra_env or {}).items():
+        environment[str(key)] = str(value)
+    if state_file:
+        environment["HARDWARESCREEN_STATE_FILE"] = os.path.abspath(state_file)
+    return environment
+
+
+def _default_run(
+    args: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+) -> object:
     return subprocess.run(
         args,
         check=False,
         capture_output=True,
         text=True,
         timeout=10.0,
+        env=dict(env) if env is not None else None,
     )

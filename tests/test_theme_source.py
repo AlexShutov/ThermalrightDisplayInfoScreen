@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+from types import SimpleNamespace
 
+import manager.theme_source as theme_source_module
 from manager.config import Config, ThemeSettings
 from manager.theme_source import (
     SettingsDbThemeSource,
@@ -253,3 +256,98 @@ def test_config_loads_theme_settings_from_yaml(tmp_path):
     assert cfg.theme_settings.db_path == "/tmp/x/themes.db"
     assert cfg.theme_settings.device_key == "a1"
     assert cfg.theme_settings.trcc_json_path is None
+    assert cfg.theme_settings.env == {}
+
+
+def test_config_loads_theme_settings_env_from_yaml(tmp_path):
+    yml = tmp_path / "m.yaml"
+    yml.write_text(
+        "theme_settings:\n"
+        "  db_path: /tmp/x/themes.db\n"
+        "  env:\n"
+        "    HARDWARESCREEN_COMPOSITE: rings_right\n"
+        "    HARDWARESCREEN_BAR_SIZE_MM: '10'\n"
+    )
+    cfg = Config.load(str(yml))
+    assert cfg.theme_settings.env == {
+        "HARDWARESCREEN_COMPOSITE": "rings_right",
+        "HARDWARESCREEN_BAR_SIZE_MM": "10",
+    }
+
+
+def test_applier_default_run_passes_env_and_auto_state_file(tmp_path, monkeypatch):
+    captured: list[dict] = []
+
+    def fake_run(args, **kwargs):
+        captured.append({"args": list(args), **kwargs})
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(theme_source_module.subprocess, "run", fake_run)
+    monkeypatch.setenv("EXISTING_ENV_KEY", "kept")
+    state_file = tmp_path / "manager_state.json"
+    applier = TrccThemeApplier(
+        "0416:5408",
+        trcc_cmd=("trcc",),
+        env={
+            "HARDWARESCREEN_COMPOSITE": "rings_right",
+            "HARDWARESCREEN_BAR_SIZE_MM": "10",
+        },
+        state_file=str(state_file),
+    )
+    assert applier.apply(ThemeSelection("e054", 100)) is True
+    assert len(captured) == 1
+    child_env = captured[0]["env"]
+    assert captured[0]["args"] == ["trcc", "theme", "cloud-load", "0416:5408", "e054"]
+    assert child_env["HARDWARESCREEN_COMPOSITE"] == "rings_right"
+    assert child_env["HARDWARESCREEN_BAR_SIZE_MM"] == "10"
+    assert child_env["HARDWARESCREEN_STATE_FILE"] == os.path.abspath(str(state_file))
+    assert child_env["EXISTING_ENV_KEY"] == "kept"
+
+
+def test_applier_auto_state_file_wins_over_env_value(tmp_path, monkeypatch):
+    captured: list[dict] = []
+
+    def fake_run(args, **kwargs):
+        captured.append(kwargs)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(theme_source_module.subprocess, "run", fake_run)
+    state_file = tmp_path / "manager_state.json"
+    applier = TrccThemeApplier(
+        "0416:5408",
+        env={"HARDWARESCREEN_STATE_FILE": "/wrong/state.json"},
+        state_file=str(state_file),
+    )
+    applier.apply(ThemeSelection("e054", 100))
+    assert captured[0]["env"]["HARDWARESCREEN_STATE_FILE"] == os.path.abspath(str(state_file))
+
+
+def test_build_reconciler_forwards_cfg_state_file_and_env(tmp_path, monkeypatch):
+    db = tmp_path / "themes.db"
+    _mk_db(db)
+    captured: list[dict] = []
+
+    def fake_run(args, **kwargs):
+        captured.append({"args": list(args), **kwargs})
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(theme_source_module.subprocess, "run", fake_run)
+    state_file = tmp_path / "manager_state.json"
+    cfg = Config(
+        state_file=str(state_file),
+        theme_settings=ThemeSettings(
+            db_path=str(db),
+            trcc_json_path=str(tmp_path / "trcc.json"),
+            device_key="0416:5408",
+            trcc_cmd=[".venv-trcc/bin/trcc"],
+            apply_cooldown_s=0.0,
+            env={"HARDWARESCREEN_COMPOSITE": "rings_right"},
+        ),
+    )
+    rec = build_reconciler(cfg)
+    assert rec is not None
+    assert rec.step(force=True) is True
+    assert len(captured) == 1
+    child_env = captured[0]["env"]
+    assert child_env["HARDWARESCREEN_COMPOSITE"] == "rings_right"
+    assert child_env["HARDWARESCREEN_STATE_FILE"] == os.path.abspath(str(state_file))

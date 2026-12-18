@@ -49,6 +49,10 @@ class ThemeSettings:
     apply_cooldown_s: float = 5.0
     #: The trcc CLI command (executable + any leading args).
     trcc_cmd: list[str] = field(default_factory=lambda: ["trcc"])
+    #: Доп. env для дочерних вызовов trcc CLI (композит/раскладка дашборда).
+    #: Менеджер сам добавит HARDWARESCREEN_STATE_FILE, чтобы авто-старт демона
+    #: из CLI был «нашим» (тот же state file).
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

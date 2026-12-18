@@ -41,3 +41,16 @@ theme_settings:
   poll_s: 2.0
   apply_cooldown_s: 5.0
   trcc_cmd: [".venv-trcc/bin/trcc"]
+  # env композита для дочерних вызовов trcc CLI менеджером: если сокет свободен,
+  # CLI авто-стартует демон с этими настройками. STATE_FILE менеджер добавит сам
+  # (абсолютный путь из state_file), поэтому его здесь нет.
+  env:
+    HARDWARESCREEN_COMPOSITE: rings_right
+    HARDWARESCREEN_FILL_DIRECTION: bottom_to_top
+    HARDWARESCREEN_LAYOUT: explicit_gap
+    HARDWARESCREEN_BAR_SIZE_MM: "10"
+    HARDWARESCREEN_GAP_MM: "3"
+    HARDWARESCREEN_PADDING_MM: "5"
+    HARDWARESCREEN_ALIGN: left
+    HARDWARESCREEN_BAR_CORNER_FRACTION: "0.3"
+    HARDWARESCREEN_FILL_CORNER_FRACTION: "0.3"
