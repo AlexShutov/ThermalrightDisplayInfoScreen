@@ -1,0 +1,65 @@
+# Снимок «тестового экрана» (YAML-первичный): что должно быть на панели и в стеке.
+# Меняйте экран правкой этого файла (+ manager.yaml/stubdata.yaml), затем
+# `.venv/bin/python tools/test_screen.py up`.
+# Пути относительные считаются от корня репозитория; `~` раскрывается в домашний каталог.
+
+# Устройство панели (ключ trcc) и тема из облачного каталога trcc.
+device_key: "0416:5408"
+theme: "e054"
+brightness: 100
+
+# Менеджер тем: HTTP-адрес, health и конфиг.
+manager:
+  url: "http://127.0.0.1:8123"
+  health_url: "http://127.0.0.1:8123/health"
+  config: manager.yaml
+  # Режим палитры менеджера (day -> палитра day из manager.yaml).
+  mode: day
+
+# Продюсер тестовых значений (6 тестовых гейджей, poll 5s).
+stubdata:
+  config: stubdata.yaml
+
+# Атомарный файл состояния моста менеджер -> модуль дашборда.
+state_file: manager_state.json
+
+# Модуль дашборда: dev-исходники и установленный каталог trcc-user.
+module:
+  source_dir: dev/trcc-module-dashboard/dashboard
+  install_dir: ~/Library/Application Support/trcc-user/modules/dashboard
+
+# Конфигуратор темы (окно листания тем и ползунок яркости).
+preview:
+  script: theme_reviews/preview_app.py
+  enabled: true
+
+# Маркеры «текущей темы» приложения настроек темы (синхронизируются со снимком,
+# чтобы менеджер переприменял именно тему снимка).
+theme_markers:
+  db_path: theme_reviews/themes.db
+  review_state_path: theme_reviews/review_state.json
+
+# Файлы и сокет trcc (для проверки состояния, логов и эксклюзивности демона).
+trcc:
+  json_path: ~/Library/Application Support/trcc/trcc.json
+  logs_dir: ~/Library/Application Support/trcc/Logs
+  socket_path: ~/.cache/trcc.sock
+
+# Виртуальные окружения и каталог логов лаунчера (не коммитится).
+runtime:
+  app_venv: .venv
+  trcc_venv: .venv-trcc
+  log_dir: .runtime/test_screen
+
+# Env композита дашборда (пробрасывается демону и всем дочерним процессам стека).
+# STATE_FILE сюда не входит: лаунчер и менеджер добавляют его абсолютным путём.
+composite_env:
+  HARDWARESCREEN_COMPOSITE: rings_right
+  HARDWARESCREEN_FILL_DIRECTION: bottom_to_top
+  HARDWARESCREEN_LAYOUT: explicit_gap
+  HARDWARESCREEN_BAR_SIZE_MM: "10"
+  HARDWARESCREEN_GAP_MM: "3"
+  HARDWARESCREEN_PADDING_MM: "5"
+  HARDWARESCREEN_ALIGN: left
+  HARDWARESCREEN_BAR_CORNER_FRACTION: "0.3"
+  HARDWARESCREEN_FILL_CORNER_FRACTION: "0.3"
