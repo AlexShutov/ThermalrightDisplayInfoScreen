@@ -111,14 +111,14 @@
 
 | Процесс | Команда | Env |
 |---|---|---|
-| наш `trcc daemon` | `.venv-trcc/bin/python -m trcc daemon` (pid 67200) | `composite_env` из снимка + `HARDWARESCREEN_STATE_FILE=/Users/shutov.aleksey9/AiTestProjects/hardwarescreen/manager_state.json` |
+| наш `trcc daemon` | `.venv-trcc/bin/python -m trcc daemon` (pid 78875) | `composite_env` из снимка + `HARDWARESCREEN_STATE_FILE=/Users/shutov.aleksey9/AiTestProjects/hardwarescreen/manager_state.json` |
 | менеджер | `.venv/bin/hardwarescreen-manager --config <repo>/manager.yaml` (pid 67221) | env снимка (композит + STATE_FILE), плюс `theme_settings.env` в `manager.yaml` |
 | stubdata | `.venv/bin/hardwarescreen-stubdata --config <repo>/stubdata.yaml` (pid 67229) | env снимка |
 | конфигуратор | `.venv-trcc/bin/python theme_reviews/preview_app.py` (pid 67239) | env снимка |
 
 - Сокет `~/.cache/trcc.sock` принадлежит нашему демону; лог демона подтверждает `dashboard: enabled
   (state_file=.../manager_state.json)` и `overlay.show: dashboard on 0416:5408` без последующего `overlay.end`.
-- `manager_state.json`: `seq ≈ 56422` на момент передачи (растёт каждые ~5 с от stubdata), `mode: "day"`,
+- `manager_state.json`: `seq ≈ 56847` на момент передачи (растёт каждые ~5 с от stubdata), `mode: "day"`,
   `active_theme: "d037"` (тема менеджера для режима day из `manager.yaml`), `setup` — 6 гейджей, `values` —
   6 значений.
 - `theme_reviews/themes.db`: `current_theme` = `(id=1, tid="e054", brightness=100, video_path=NULL)`;
@@ -132,8 +132,9 @@
 - Git:
   - main-репозиторий: функциональные коммиты этой передачи — `fb49621` (env композита и STATE_FILE для
     дочерних trcc-вызовов менеджера), `642154f` (снимок и лаунчер/проверка тестового экрана), `2717b84`
-    (установка с нуля `deploy/fresh_install.sh` + игнор); поверх них — docs-коммит с этим `handoff.md`,
-    разделом в `AGENTS.md` и архивом памяти (верх `git log --oneline -1`).
+    (установка с нуля `deploy/fresh_install.sh` + игнор), `af21ec4` (уточнение диагностики перезапуска
+    демона); документация — `e25a9c9` (`handoff.md`, раздел в `AGENTS.md`, архив памяти). Все коммиты
+    запушены в `origin/main`.
   - сабмодуль `DashboardWidgets`: `7055945` (не трогался в этой работе).
   - локальный `trcc` (`/Users/shutov.aleksey9/AiTestProjects/trcc-thermalright`): ветка
     `module-overlay-on-top-of-theme`, локальный HEAD `fe80e3c` — JPEG 4:4:4 фикс применён локально; в форке
