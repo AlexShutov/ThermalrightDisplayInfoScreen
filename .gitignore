@@ -23,6 +23,10 @@ test-frame.png
 # Manager bridge runtime state (atomic seq bridge; regenerated on each run)
 manager_state.json
 
+# Логи лаунчера тестового экрана и каталог установки с нуля
+.runtime/
+fresh install/
+
 # theme_reviews runtime data (downloaded media, generated DB, personal state)
 theme_reviews/themes/
 theme_reviews/themes.db*
