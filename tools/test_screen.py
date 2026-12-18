@@ -283,8 +283,14 @@ def reconcile_daemon(snapshot: Snapshot, *, module_changed: bool) -> int:
                 )
             break
     others = [pid for pid in daemons if pid != keeper]
-    if others:
-        stop_processes(others, "лишний/чужой trcc daemon")
+    for pid in others:
+        issues = screen_check.daemon_env_issues(pid, snapshot, require_state_exists=False)
+        description = (
+            "trcc daemon с чужим env"
+            if issues
+            else "наш trcc daemon (перезапуск для свежего кода/лога)"
+        )
+        stop_processes([pid], description)
     if keeper is not None:
         current_owner = screen_check.find_socket_owner(snapshot.trcc_socket_path)
         if current_owner == keeper:
