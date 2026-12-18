@@ -11,6 +11,7 @@ module only wires it to ``host.overlay`` / ``host.panels``.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -571,43 +572,113 @@ class DashboardModule(BaseModule, key=_KEY):
     default_on = False
 
     def _enable(self, host) -> None:
+        # Регистрация без потоков и железа: trcc вызывает _enable в каждом App
+        # (включая одноразовые CLI-команды), а start() — только в сессии.
         self._host = host
-        state_file = os.environ.get("HARDWARESCREEN_STATE_FILE", "manager_state.json")
-        keys = host.panels.attached()
-        size = host.panels.size(keys[0]) if keys else (1920, 440)
-        self._panel_key = keys[0] if keys else None
-        self._poller = BridgePoller(AtomicStateFile(state_file))
-        # Optional theme frame to composite the gauges over (the overlay's
-        # backdrop beneath the live data). Populated via an env var in the
-        # trcc daemon; absent -> solid palette background.
-        bg_path = os.environ.get("HARDWARESCREEN_BACKGROUND_IMAGE")
-        bg_image = self._load_background(bg_path)
-        render_fps = float(os.environ.get("HARDWARESCREEN_RENDER_FPS", "8.0"))
-        renderer = self._make_renderer(size, bg_image, render_fps)
-        self._source = DashboardSource(
-            self._poller, size, bg_image, frame_renderer=renderer, fps=render_fps
-        )
-        self._frame_source = _BridgeFrameSource(self._source)
-        self._driver = AdapterDriver(
-            host.overlay, self._frame_source, key=_KEY, fps=render_fps
-        )
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
-        log.info("dashboard: enabled (state_file=%s, size=%s)", state_file, (size,))
+        self._stop_event = None
+        self._thread = None
+        self._poller = None
+        self._source = None
+        self._frame_source = None
+        self._driver = None
+        self._panel_key = None
+        self._panel_size = None
+        self._background = None
 
-    def _loop(self) -> None:
-        while not self._stop.is_set():
-            # Keep the newest state across quiet ticks so a now-changed seq is not
-            # mistaken for "no data" (which would end the dashboard every poll).
-            state = self._poller.poll() or self._poller.last
-            # The overlay belongs to a PANEL (device), not this module: trcc's
-            # ``overlay.show``/``end`` take the panel key, so resolve it from
-            # the attached panels (empty → module not yet attached: defer show).
-            keys = self._host.panels.attached()
-            self._panel_key = keys[0] if keys else self._panel_key
-            self._driver.update(state, bool(keys), self._panel_key)
-            time.sleep(0.5)
+    def start(self, host) -> None:
+        """Запускает опрос моста состояния в текущей сессии trcc."""
+        self._host = host
+        render_fps = _optional_float_env("HARDWARESCREEN_RENDER_FPS")
+        if render_fps is None or not math.isfinite(render_fps) or render_fps <= 0:
+            render_fps = DEFAULT_RENDER_FPS
+        state_file = os.environ.get("HARDWARESCREEN_STATE_FILE", "manager_state.json")
+        self._poller = BridgePoller(AtomicStateFile(state_file))
+        # Необязательный кадр темы под датчиками (фон оверлея). Задаётся env в
+        # демоне trcc; если не задан — сплошной фон палитры.
+        self._background = self._load_background(
+            os.environ.get("HARDWARESCREEN_BACKGROUND_IMAGE")
+        )
+        stop_event = threading.Event()
+        self._stop_event = stop_event
+        self._thread = threading.Thread(
+            target=self._loop,
+            args=(stop_event, host, self._poller, render_fps, self._background),
+            name="hardwarescreen-dashboard",
+            daemon=True,
+        )
+        self._thread.start()
+        log.info(
+            "dashboard: enabled (state_file=%s, render_fps=%g)",
+            state_file, render_fps,
+        )
+
+    def _loop(
+        self,
+        stop_event: threading.Event,
+        host,
+        poller: BridgePoller,
+        render_fps: float,
+        background: Image.Image | None,
+    ) -> None:
+        """Опрашивает мост и держит оверлей на актуальной панели, пока модуль запущен."""
+        while not stop_event.is_set():
+            try:
+                # Держим последнее состояние на тихих тиках, чтобы изменившийся seq
+                # не приняли за «нет данных» (иначе оверлей гасился бы каждый опрос).
+                state = poller.poll() or poller.last
+                # Оверлей принадлежит ПАНЕЛИ (устройству), а не модулю: overlay.show/end
+                # принимают ключ панели, поэтому берём его из подключённых панелей.
+                keys = host.panels.attached()
+                panel_key = keys[0] if keys else None
+                if panel_key is not None:
+                    size = host.panels.size(panel_key)
+                    if size is not None:
+                        self._sync_pipeline(
+                            host, panel_key, size, poller, render_fps, background
+                        )
+                driver = self._driver
+                if driver is not None:
+                    attached = panel_key is not None and panel_key == self._panel_key
+                    driver.update(state, attached, self._panel_key)
+            except Exception as exc:  # noqa: BLE001 — поток не должен умирать молча
+                log.warning("dashboard: цикл опроса не смог обновить панель: %s", exc)
+            stop_event.wait(LOOP_POLL_INTERVAL_S)
+
+    def _sync_pipeline(
+        self,
+        host,
+        panel_key: str,
+        size: tuple[int, int],
+        poller: BridgePoller,
+        render_fps: float,
+        background: Image.Image | None,
+    ) -> None:
+        """Создаёт (или пересоздаёт при смене панели/размера) рендер и источник под панель."""
+        if (
+            self._driver is not None
+            and self._panel_key == panel_key
+            and self._panel_size == size
+        ):
+            return
+        if self._driver is not None and self._driver.shown:
+            # Панель сменилась или сменился её размер: старый оверлей снимаем.
+            self._driver.update(None, False, None)
+        renderer = self._make_renderer(size, background, render_fps)
+        source = DashboardSource(
+            poller, size, background, frame_renderer=renderer, fps=render_fps
+        )
+        frame_source = _BridgeFrameSource(source)
+        self._source = source
+        self._frame_source = frame_source
+        self._driver = AdapterDriver(
+            host.overlay, frame_source, key=_KEY, fps=render_fps
+        )
+        self._panel_key = panel_key
+        self._panel_size = size
+        log.info(
+            "dashboard: панель %s, размер %s, fps=%g",
+            panel_key, size, render_fps,
+        )
 
     def _make_renderer(self, size, bg_image, fps):
         """Qt (PySide6) linear-indicator renderer by default; ``pillow`` for fallback.
@@ -766,9 +837,40 @@ class DashboardModule(BaseModule, key=_KEY):
             log.warning("dashboard: cannot load background %s: %s", path, exc)
             return None
 
+    def stop(self, host) -> None:
+        """Останавливает поток опроса; оверлей снимает release() модуля или stop_sources."""
+        stop_event = self._stop_event
+        thread = self._thread
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=THREAD_JOIN_TIMEOUT_S)
+            if thread.is_alive():
+                log.warning(
+                    "dashboard: поток опроса не завершился за %.1f с",
+                    THREAD_JOIN_TIMEOUT_S,
+                )
+        log.info("dashboard: stopped")
+
     def _disable(self, host) -> None:
-        self._stop.set()
-        key = self._driver.shown_key or self._panel_key or _KEY
-        host.overlay.end(key)
-        log.info("dashboard: ended overlay %s -> theme restored", key)
+        """Забывает состояние запуска; поток уже остановлен в stop()."""
+        self._driver = None
+        self._source = None
+        self._frame_source = None
+        self._poller = None
+        self._stop_event = None
+        self._thread = None
+        self._panel_key = None
+        self._panel_size = None
+        self._background = None
+        log.info("dashboard: disabled")
+
+
+# --- Константы ---
+# Частота отрисовки по умолчанию, если HARDWARESCREEN_RENDER_FPS не задан/неверен.
+DEFAULT_RENDER_FPS = 8.0
+# Период опроса моста и подключённых панелей, секунды.
+LOOP_POLL_INTERVAL_S = 0.5
+# Сколько ждать остановки потока опроса при выключении модуля, секунды.
+THREAD_JOIN_TIMEOUT_S = 2.0
 
