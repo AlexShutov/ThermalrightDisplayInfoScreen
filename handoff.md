@@ -47,8 +47,8 @@
    ждёт `health ok` и применяет `manager.mode` через `POST /theme`;
 5. поднимает `stubdata` при отсутствии живого процесса и ждёт рост `seq` моста;
 6. применяет тему снимка `.venv-trcc/bin/trcc theme cloud-load 0416:5408 e054` с env снимка (идемпотентно;
-   на чистой машине скачивает тему из облака) и проверяет, что `background_path` в `trcc.json` оканчивается
-   на `e054.mp4`;
+   на чистой машине скачивает тему из облака) и проверяет, что путь фона в `trcc.json` (`background.path`
+   схемы 8 или старый `background_path`) оканчивается на `e054.mp4`;
 7. синхронизирует маркеры текущей темы со снимком, если они существуют:
    `theme_reviews/themes.db` → `current_theme (id=1): tid=e054, brightness=100, video_path=NULL`,
    `theme_reviews/review_state.json` → `{"last": "e054"}` (чтобы конфигуратор открылся на теме снимка);
@@ -85,9 +85,10 @@
    ~20 минут. Если они вымылись, `verify` честно упадёт, а `up` перезапустит **наш же** демон с тем же env,
    чтобы получить свежее подтверждение.
 4. **Статус панели.** `trcc status --json`: `lcd_devices[0].key == "0416:5408"`, `overlay_enabled == true`,
-   `brightness == 100`, `background_path` оканчивается на `e054.mp4`.
-   Нюанс текущего trcc: `trcc status --json` не содержит поле `background_path`, поэтому проверка берёт его
-   из `trcc.json` того же устройства (если статус когда-нибудь начнёт отдавать поле — используется оно).
+   `brightness == 100`, путь фона оканчивается на `e054.mp4`.
+   Нюанс trcc 9.12.9: статус отдаёт `background_file`, а конфиг — `background.path` (`{"kind","path"}`);
+   проверка берёт `background_file` из статуса, затем `background.path` из `trcc.json`, а старый
+   `background_path` тоже читается на случай отката.
 5. **Менеджер и мост.** `GET /health` → `status == "ok"`, `seq > 0`; за ~8 с `seq` растёт; в
    `manager_state.json` непустые `setup` (список) и `values` (словарь).
 6. **В кадре реально виден оверлей.** `trcc dispatch BuildPreview key=0416:5408 encode=png --json` → PNG;
@@ -102,46 +103,46 @@
 демон (п. 1), модуль выключен/оверлей закрыт (п. 2–3) или нет живых данных моста (п. 5); при пустом
 `setup`/`values` модуль намеренно показывает чистую тему (`background.end(key)`).
 
-## Текущее состояние на момент передачи (2026-12-18)
+## Текущее состояние на момент передачи (2026-12-19)
 
-Проверено на живом железе: `.venv/bin/python tools/test_screen.py up` и `verify` → **7 PASS, 0 FAIL**.
-После теста `down` → `up` экран поднят заново и показывает то же самое.
+Проверено на живом железе после мержа апстрима trcc 9.12.9 (`706fa7c` → merge `6a350d65` на ветке форка
+`module-overlay-on-top-of-theme`): `.venv/bin/python tools/test_screen.py up` и `verify` → **7 PASS, 0 FAIL**.
 
 Процессы (pid — на момент передачи; после `down`/`up` меняются):
 
 | Процесс | Команда | Env |
 |---|---|---|
-| наш `trcc daemon` | `.venv-trcc/bin/python -m trcc daemon` (pid 78875) | `composite_env` из снимка + `HARDWARESCREEN_STATE_FILE=/Users/shutov.aleksey9/AiTestProjects/hardwarescreen/manager_state.json` |
-| менеджер | `.venv/bin/hardwarescreen-manager --config <repo>/manager.yaml` (pid 67221) | env снимка (композит + STATE_FILE), плюс `theme_settings.env` в `manager.yaml` |
-| stubdata | `.venv/bin/hardwarescreen-stubdata --config <repo>/stubdata.yaml` (pid 67229) | env снимка |
-| конфигуратор | `.venv-trcc/bin/python theme_reviews/preview_app.py` (pid 67239) | env снимка |
+| наш `trcc daemon` | `.venv-trcc/bin/python -m trcc daemon` (pid 40131) | `composite_env` из снимка + `HARDWARESCREEN_STATE_FILE=/Users/shutov.aleksey9/AiTestProjects/hardwarescreen/manager_state.json` |
+| менеджер | `.venv/bin/hardwarescreen-manager --config <repo>/manager.yaml` (pid 41664) | env снимка (композит + STATE_FILE), плюс `theme_settings.env` в `manager.yaml` |
+| stubdata | `.venv/bin/hardwarescreen-stubdata --config <repo>/stubdata.yaml` (pid 40170) | env снимка |
+| конфигуратор | `.venv-trcc/bin/python theme_reviews/preview_app.py` (pid 41710) | env снимка |
 
 - Сокет `~/.cache/trcc.sock` принадлежит нашему демону; лог демона подтверждает `dashboard: enabled
   (state_file=.../manager_state.json)` и `overlay.show: dashboard on 0416:5408` без последующего `overlay.end`.
-- `manager_state.json`: `seq ≈ 56847` на момент передачи (растёт каждые ~5 с от stubdata), `mode: "day"`,
+- `manager_state.json`: `seq ≈ 57012` на момент передачи (растёт каждые ~5 с от stubdata), `mode: "day"`,
   `active_theme: "d037"` (тема менеджера для режима day из `manager.yaml`), `setup` — 6 гейджей, `values` —
   6 значений.
 - `theme_reviews/themes.db`: `current_theme` = `(id=1, tid="e054", brightness=100, video_path=NULL)`;
   `theme_reviews/review_state.json` = `{"last": "e054"}`.
-- `trcc.json`: `app.developer_mode=true`, `app.modules.dashboard=true`,
-  `devices["0416:5408"].module_overlay="dashboard"`, `background_path` →
-  `~/Library/Application Support/trcc/data/web/1920440/e054.mp4`.
+- `trcc.json` (схема 8): `app.developer_mode=true`, `app.modules.dashboard=true`,
+  `devices["0416:5408"].module_overlay="dashboard"`, `devices["0416:5408"].background` =
+  `{"kind": "video", "path": "~/Library/Application Support/trcc/data/web/1920440/e054.mp4"}`.
 - Установленный модуль в `~/Library/Application Support/trcc-user/modules/dashboard/` совпадает с исходниками
-  `dev/trcc-module-dashboard/dashboard/`: `app.py` (40148 байт, sha256 начинается `20ed3d77b5a0bd8c`),
+  `dev/trcc-module-dashboard/dashboard/`: `app.py` (44656 байт, sha256 начинается `b972bcf0d46f2afe`),
   `module.json` (264 байта, sha256 `d99dee2e0293a941`), `__init__.py`.
 - Git:
-  - main-репозиторий: функциональные коммиты этой передачи — `fb49621` (env композита и STATE_FILE для
-    дочерних trcc-вызовов менеджера), `642154f` (снимок и лаунчер/проверка тестового экрана), `2717b84`
-    (установка с нуля `deploy/fresh_install.sh` + игнор), `af21ec4` (уточнение диагностики перезапуска
-    демона); документация — `e25a9c9` (`handoff.md`, раздел в `AGENTS.md`, архив памяти). Все коммиты
-    запушены в `origin/main`.
-  - сабмодуль `DashboardWidgets`: `7055945` (не трогался в этой работе).
+  - main-репозиторий: коммиты этой передачи — `4a6168f` (модуль дашборда: сессионный lifecycle trcc,
+    реальный размер панели, валидация fps), `2bee48b` (новая схема фона trcc 9.12.9 в менеджере и проверках),
+    фикс `fresh_install.sh` и документация/память — последними коммитами; всё запушено в `origin/main`.
+  - сабмодуль `DashboardWidgets`: `7055945` (не трогался).
   - локальный `trcc` (`/Users/shutov.aleksey9/AiTestProjects/trcc-thermalright`): ветка
-    `module-overlay-on-top-of-theme`, локальный HEAD `fe80e3c` — JPEG 4:4:4 фикс применён локально; в форке
-    тот же патч лежит на ветке `jpeg-444-no-chroma-subsampling` коммитом `2243c5f` (одинаковый patch-id).
+    `module-overlay-on-top-of-theme`, HEAD `6a350d65` — мерж апстрима `706fa7c` (9.12.9); наш оверлей
+    адаптирован к новым `PanelDrawing`/`ports`/слоям (`OverlayDriver` держит свой fps), RGBA и 4:4:4 JPEG
+    сохранены (TurboJPEG + Pillow-фолбэк без libturbojpeg); ветка запушена в форк. Старый коммит JPEG-фикса
+    `2243c5f` остаётся на ветке `jpeg-444-no-chroma-subsampling`.
 - Логи лаунчера: `.runtime/test_screen/{daemon,manager,stubdata,preview}.log` (в `.gitignore`).
 - Память: исходящий `SESSION.md` заархивирован в
-  `memory/sessions/2026-12-18-test-screen-handoff.md`, строка добавлена в `memory/sessions/README.md`.
+  `memory/sessions/2026-12-19-trcc-upstream-merge-overlay.md`, строка добавлена в `memory/sessions/README.md`.
 
 ## Как поменять снимок в будущем
 
@@ -166,9 +167,9 @@ deploy/fresh_install.sh [целевая папка]
 - клонирует `https://github.com/AlexShutov/ThermalrightDisplayInfoScreen.git` с сабмодулями
   (`--recurse-submodules`) в `<target>/hardwarescreen`;
 - клонирует `https://github.com/AlexShutov/thermalright-trcc-linux.git` в `<target>/trcc`, переходит на
-  ветку `module-overlay-on-top-of-theme` и применяет JPEG 4:4:4 фикс `2243c5fa4555f268b5c09ad8635a562bcfe96ceb`
-  (`git cherry-pick`); если коммит уже предок или патч уже применён в дереве (как в ветке с `fe80e3c`) —
-  пропускает;
+  ветку `module-overlay-on-top-of-theme` (после мержа апстрима 9.12.9 в ней уже есть JPEG 4:4:4: TurboJPEG и
+  Pillow-фолбэк `_pillow_jpeg` в `qt.py`); cherry-pick старого коммита `2243c5fa...` выполняется только если
+  в ветке нет `_pillow_jpeg` (клон старой ветки), с той же идемпотентной проверкой;
 - создаёт `.venv` в клоне дашборда и ставит туда `pip install -e .`;
 - создаёт `.venv-trcc` в клоне дашборда и ставит туда editable-пакеты: `<trcc_clone>`, клон дашборда и
   клон `DashboardWidgets` (daemon импортирует модуль дашборда из `.venv-trcc`);
@@ -206,5 +207,5 @@ deploy/fresh_install.sh [целевая папка]
   `value_color` от палитры не зависят).
 - **`verify` без побочных эффектов.** Если на сокете нет нашего демона, проверки статуса и `BuildPreview`
   не вызывают `trcc` CLI (иначе он мог бы авто-стартовать демон), а сразу помечают FAIL с диагностикой.
-- **`trcc status` и фон.** Текущий `trcc status --json` не отдаёт `background_path`; проверка берёт его из
-  `trcc.json`.
+- **`trcc status` и фон.** `trcc status --json` отдаёт `background_file`, конфиг — `background` (`kind`/`path`);
+  проверка читает оба и поддерживает старый `background_path`.

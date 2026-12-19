@@ -5,7 +5,7 @@
 `memory/sessions/YYYY-MM-DD-<slug>.md`, добавить строку в `README.md` этой папки, затем переписать его.
 
 Исходящий `SESSION.md` этого прогона заархивирован в
-`memory/sessions/2026-12-18-test-screen-handoff.md`.
+`memory/sessions/2026-12-19-trcc-upstream-merge-overlay.md`.
 
 ## Где мы
 
@@ -21,54 +21,41 @@
 
 ## Сделано (этот прогон) — закоммичено и запушено
 
-- **Менеджер передаёт env композита + STATE_FILE в дочерние trcc-вызовы** (`fb49621`):
-  `src/manager/config.py` (`ThemeSettings.env`), `src/manager/theme_source.py`
-  (`TrccThemeApplier`/`build_reconciler` собирают `os.environ + env снимка + абсолютный
-  HARDWARESCREEN_STATE_FILE`), `manager.yaml` (`theme_settings.env` со снимком композита),
-  тесты `tests/test_theme_source.py`. Так даже авто-старт демона из CLI менеджера получает наш
-  композит/раскладку и тот же state file.
-- **Тестовый экран одной командой** (`642154f`): `test_screen.yaml` (снимок) +
-  `tools/test_screen.py` (up/verify/down) + `tools/verify_test_screen.py` (7 проверок без побочных
-  эффектов). `up`: синхронизация модуля, эксклюзивность демона (наш с полным env первым; чужие/лишние
-  останавливаются; проверка сокета/лога), включение модуля dashboard, менеджер + `POST /theme`, stubdata,
-  `cloud-load e054`, синхронизация маркеров themes.db/review_state, конфигуратор, ожидание лога оверлея,
-  затем verify. `verify`: ровно один `trcc daemon` + владелец сокета + env снимка + существующий
-  `manager_state.json`; trcc.json (module_overlay/developer_mode/modules.dashboard); лог
-  `dashboard: enabled` + `overlay.show` без последующего `overlay.end`; `trcc status --json`
-  (key/overlay_enabled/brightness; background_path — из trcc.json, т.к. статус его не отдаёт);
-  менеджер health/seq рост/непустые setup+values; пиксельная проверка оверлея в `BuildPreview` PNG
-  (столбцы x<620 + кольца центр (1700,220), радиусы 60..212, ≥2 общих гейджа, допуск 12);
-  процесс preview_app.py. `down` останавливает только наш стек.
-- **Установка с нуля** (`2717b84`): `deploy/fresh_install.sh [каталог]` — клонирует дашборд с
-  сабмодулями и trcc-форк на ветке `module-overlay-on-top-of-theme`, применяет JPEG 4:4:4 фикс
-  `2243c5f` cherry-pick с детектом уже применённого патча (`--reverse --check`), создаёт `.venv` и
-  `.venv-trcc` с editable-установками trcc/dashboard/DashboardWidgets, запускает `test_screen.py up`.
-  `.gitignore`: добавлены `.runtime/` и `fresh install/`.
-- **Документация и память** (docs-коммит этой передачи): `handoff.md` в корне, раздел «Тестовый экран»
-  в `AGENTS.md`, архив исходящего `SESSION.md` → `memory/sessions/2026-12-18-test-screen-handoff.md`,
-  строка в `memory/sessions/README.md`, ссылка в `memory/MEMORY.md`.
+- **Мерж апстрима trcc 9.12.9 (`706fa7c`) в форк** `module-overlay-on-top-of-theme`, merge-коммит
+  `6a350d65`, запушен в `fork`. Апстрим перестроил App на `PanelDrawing`/`ports`-пакет/слои; наша
+  capability `overlay` адаптирована к новой архитектуре (`OverlayDriver` с собственным fps для статичной
+  темы, слой `Inset` поверх метрик, `module_overlay` в схеме 8, capability в `MODULE_CAPABILITIES` и
+  `doc/GUIDE_MODULES.md`), `BYTES_PER_PIXEL_RGB/RGBA` сохранены, JPEG 4:4:4 сохранён как TurboJPEG +
+  Pillow-фолбэк (`_pillow_jpeg`, без libturbojpeg на macOS). `doc/REFERENCE_PORTS.md` перегенерирован;
+  `PanelDrawing` не превышает god-class лимит (миксин `_OverlayDrawing`).
+- **Дашборд под схему апстрима**: модуль дашборда запускает поток в `start()`/останавливает в `stop()`
+  (`4a6168f`), берёт реальный размер панели и валидирует fps; менеджер и `tools/verify_test_screen.py`
+  читают `background.path`/`background_file` с фолбэком на `background_path` (`2bee48b`); `fresh_install.sh`
+  пропускает cherry-pick старого JPEG-коммита, если в ветке есть `_pillow_jpeg`.
+- **Живой экран**: `down` старого стека свежей установки → `up` из основного репозитория → **7 PASS, 0 FAIL**
+  при `verify` (тема e054 + прозрачный оверлей, столбцы+кольца видны в BuildPreview PNG).
+- **Баг-аудит и сверка с issues апстрима**: промежуточный отчёт — `/tmp/trcc_upstream_audit.md`.
+  Закрытые апстримом: #251 (потолок кадра/JPEG), #276, #291, #310, #334, #337; наши PR #335/#336 закрыты
+  как заменённые (`ebc83f38` box/полный кадр, `fc622748` TurboJPEG), их поведение перенесено в форк.
 
 ## Ворота (актуальны)
 
-- `tools/quality_check.sh`: pytest зелёный (все тесты), ruff чисто в `src` и `tools`;
-  mypy — только пре-существующие ошибки PySide6-стабов в `src/hardwarescreen/adapter/linear_dashboard.py`
-  (11 шт., новых нет).
-- `tools/check_names.py --all` → 0 нарушений; pre-commit hook проходит.
-- Живое железо: `.venv/bin/python tools/test_screen.py up` → **7 PASS, 0 FAIL**; `verify` отдельно →
-  7 PASS; проверены `down` → `up` и повторный `up` (переиспользование процессов).
-- Процессы на момент передачи: daemon pid 67200, manager pid 67221, stubdata pid 67229, preview pid 67239;
-  `manager_state.json`: seq≈56422, mode day, active_theme d037; themes.db current_theme=e054/100;
-  `review_state.json` last=e054; установленный модуль совпадает с `dev/trcc-module-dashboard/dashboard`.
-- Сабмодуль `DashboardWidgets` не трогался: `7055945`. Локальный trcc: ветка
-  `module-overlay-on-top-of-theme`, HEAD `fe80e3c`; в форке тот же патч — ветка
-  `jpeg-444-no-chroma-subsampling`, `2243c5f` (одинаковый patch-id).
+- trcc тесты (`QT_QPA_PLATFORM=offscreen`, `-p no:asyncio`, `--timeout=45`): до мержа на форке —
+  10551 passed / 58 failed / 53 errors / 137 skipped; после мержа и фиксов — 11068 passed / 54 failed /
+  53 errors / 141 skipped; падения — платформенные/флаки вне изменённой области (наши overlay/JPEG/docs/god
+  тесты зелёные).
+- Дашборд: `bash tools/quality_check.sh` — pytest **178 passed**, ruff чисто, mypy — только 11 прежних
+  ошибок PySide6-стабов в `linear_dashboard.py`; `tools/check_names.py --all` → 0; сабмодуль
+  `DashboardWidgets` pytest зелёный; `tools/test_screen.py verify` → **7 PASS**.
+- Живое железо: daemon pid 40131, manager 41664, stubdata 40170, preview 41710; `manager_state.json` seq≈57012.
 
 ## Открытые вопросы / следующий шаг
 
-- Полный прогон `deploy/fresh_install.sh` на **чистом компьютере** ещё не выполнялся (на dev-машине он
-  подменил бы текущий живой стек клоном); синтаксис и логика cherry-pick/идемпотентности проверены.
-  Проверить на чистой машине: клон, venv, `test_screen.py up` с темой e054 из облака.
-- При смене кода модуля (`dev/trcc-module-dashboard/dashboard/app.py`) или композита в `test_screen.yaml`
-  просто выполнить `test_screen.py up` (демон перезапустится на наш же с полным env) или `down`/`up`.
-- Грабли: быстрая ротация логов trcc (~20 мин на строки старта демона — `verify` упадёт по логу, `up`
-  перезапустит наш демон для свежих строк); stubdata изредка сам переключает day/night (2% на тик).
+- Найденные и не закрытые апстримом баги нашего overlay-пути (см. `/tmp/trcc_upstream_audit.md`):
+  отсутствие восстановления оверлея после рестарта для модулей без собственного цикла показа; на ошибке
+  источника (`OSError`) оверлей закрывается без сброса выбора/уведомления модуля; оверлей не рисуется в
+  `build_screencast_frame`/game-кадрах; у модуля дашборда панель размера берётся при первом attach (теперь
+  пересоздаётся при смене панели/размера в `_sync_pipeline`).
+- Полный прогон `deploy/fresh_install.sh` на чистом компьютере всё ещё не выполнялся (на dev-машине он
+  подменил бы живой стек); скрипт обновлён под смерженную ветку и синтаксис проверен.
+- Напоминание: не коммитить чужой untracked `tools/model_token_cost.py`.
