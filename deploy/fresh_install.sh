@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Установка с нуля на чистый компьютер: клонирует дашборд с сабмодулями и trcc,
-# применяет JPEG 4:4:4 фикс, создаёт .venv и .venv-trcc и поднимает тестовый экран.
+# Установка с нуля на чистый компьютер: клонирует дашборд с сабмодулями и trcc
+# (ветка с оверлеем и JPEG 4:4:4 уже в ней), создаёт .venv и .venv-trcc и поднимает тестовый экран.
 #
 # Использование:
 #   deploy/fresh_install.sh [целевая папка]
@@ -94,21 +94,27 @@ else
         || die "не удалось создать ветку $TRCC_BRANCH из origin/$TRCC_BRANCH"
 fi
 
-# --- JPEG 4:4:4 фикс (идемпотентно: пропустить, если уже предок или применён) ---
-if ! git -C "$TRCC_CLONE" cat-file -e "${JPEG_FIX_COMMIT}^{commit}" 2>/dev/null; then
-    git -C "$TRCC_CLONE" fetch origin "$JPEG_FIX_BRANCH" \
-        || die "не удалось получить коммит JPEG-фикса $JPEG_FIX_COMMIT"
-fi
-if git -C "$TRCC_CLONE" merge-base --is-ancestor "$JPEG_FIX_COMMIT" HEAD 2>/dev/null; then
-    log "JPEG 4:4:4 фикс уже в истории ветки ($JPEG_FIX_COMMIT) — пропускаю cherry-pick"
-elif git -C "$TRCC_CLONE" show "$JPEG_FIX_COMMIT" --pretty=format: \
-        | git -C "$TRCC_CLONE" apply --reverse --check - >/dev/null 2>&1; then
-    log "JPEG 4:4:4 фикс уже применён в рабочем дереве — пропускаю cherry-pick"
+# --- JPEG 4:4:4: после мержа апстрима фикс уже в ветке (TurboJPEG + Pillow-фолбэк),
+# поэтому cherry-pick старого коммита нужен только для клона старой ветки ---
+if git -C "$TRCC_CLONE" show "HEAD:src/trcc/adapters/render/qt.py" 2>/dev/null \
+        | grep -q "_pillow_jpeg"; then
+    log "JPEG 4:4:4 уже в ветке $TRCC_BRANCH — cherry-pick не нужен"
 else
-    log "применяю JPEG 4:4:4 фикс $JPEG_FIX_COMMIT cherry-pick"
-    if ! git -C "$TRCC_CLONE" -c commit.gpgsign=false cherry-pick "$JPEG_FIX_COMMIT"; then
-        git -C "$TRCC_CLONE" cherry-pick --abort >/dev/null 2>&1 || true
-        die "не удалось применить JPEG 4:4:4 фикс $JPEG_FIX_COMMIT (конфликт cherry-pick)"
+    if ! git -C "$TRCC_CLONE" cat-file -e "${JPEG_FIX_COMMIT}^{commit}" 2>/dev/null; then
+        git -C "$TRCC_CLONE" fetch origin "$JPEG_FIX_BRANCH" \
+            || die "не удалось получить коммит JPEG-фикса $JPEG_FIX_COMMIT"
+    fi
+    if git -C "$TRCC_CLONE" merge-base --is-ancestor "$JPEG_FIX_COMMIT" HEAD 2>/dev/null; then
+        log "JPEG 4:4:4 фикс уже в истории ветки ($JPEG_FIX_COMMIT) — пропускаю cherry-pick"
+    elif git -C "$TRCC_CLONE" show "$JPEG_FIX_COMMIT" --pretty=format: \
+            | git -C "$TRCC_CLONE" apply --reverse --check - >/dev/null 2>&1; then
+        log "JPEG 4:4:4 фикс уже применён в рабочем дереве — пропускаю cherry-pick"
+    else
+        log "применяю JPEG 4:4:4 фикс $JPEG_FIX_COMMIT cherry-pick"
+        if ! git -C "$TRCC_CLONE" -c commit.gpgsign=false cherry-pick "$JPEG_FIX_COMMIT"; then
+            git -C "$TRCC_CLONE" cherry-pick --abort >/dev/null 2>&1 || true
+            die "не удалось применить JPEG 4:4:4 фикс $JPEG_FIX_COMMIT (конфликт cherry-pick)"
+        fi
     fi
 fi
 
