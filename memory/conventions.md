@@ -25,7 +25,7 @@
   - `ктп` — то же, что `кп`, но с полным перетестом (pytest+ruff+mypy) после каждого атомарного коммита.
 
 ## Репозиторий
-- Публичный: `github.com/AlexShutov/ThermalrightDisplayInfoScreen`.
+- Публичный: `github.com/AlexShutov/HardwareScreen`.
 - Коммиты: `47ba71c` (trcc engine + daemon), `322765b` (рендер в полном разрешении 1920x440),
   `b9f3a38` (licenses README), `fd84893` (модуль-заглушка), `3c24f89` (каталог тем PDF).
 - `trcc_themes_catalog.pdf` — WB-стиль сетка всех 210 тем с превью (14 страниц), закоммичен.

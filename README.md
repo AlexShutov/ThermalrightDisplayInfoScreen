@@ -1,4 +1,4 @@
-# ThermalrightDisplayInfoScreen
+# HardwareScreen
 
 Портативное самодостаточное приложение-дашборд для **Thermalright Trofeo Vision 11.3
 LCD** (USB `0416:5408`, протокол "LY" bulk) как экран системной информации.

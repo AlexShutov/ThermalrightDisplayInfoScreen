@@ -1,12 +1,12 @@
 # Промпт первоначальной установки на чистый MacBook
 
 Файл-промпт для нового ИИ-агента на новом компьютере (скопировать блок ниже в чат новой сессии).
-Репозиторий с этим файлом: `https://github.com/AlexShutov/ThermalrightDisplayInfoScreen.git`
+Репозиторий с этим файлом: `https://github.com/AlexShutov/HardwareScreen.git`
 (клонировать с сабмодулями: `git clone --recurse-submodules ...`).
 
 ## Что клонировать
 
-- Основной проект — **`ThermalrightDisplayInfoScreen`** (дашборд: менеджер тем, тестовый экран, конфиги,
+- Основной проект — **`HardwareScreen`** (дашборд: менеджер тем, тестовый экран, конфиги,
   `deploy/fresh_install.sh`, `handoff.md`, `theme_reviews/`, сабмодуль `DashboardWidgets`).
 - `DashboardWidgets` — сабмодуль основного проекта, подтягивается при клонировании с `--recurse-submodules`;
   отдельно его клонировать не нужно и недостаточно.
@@ -23,7 +23,7 @@
 ```text
 Установи и запусти проект с нуля на этом MacBook.
 
-Репозиторий дашборда: https://github.com/AlexShutov/ThermalrightDisplayInfoScreen.git
+Репозиторий дашборда: https://github.com/AlexShutov/HardwareScreen.git
 (клонировать с сабмодулями: git clone --recurse-submodules). trcc-форк (ветка
 module-overlay-on-top-of-theme) отдельным сабмодулем не является — его клонирует установочный скрипт.
 

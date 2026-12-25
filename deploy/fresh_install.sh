@@ -13,7 +13,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-$REPO_ROOT/fresh install}"
 
-DASHBOARD_URL="https://github.com/AlexShutov/ThermalrightDisplayInfoScreen.git"
+DASHBOARD_URL="https://github.com/AlexShutov/HardwareScreen.git"
 TRCC_URL="https://github.com/AlexShutov/thermalright-trcc-linux.git"
 TRCC_BRANCH="module-overlay-on-top-of-theme"
 JPEG_FIX_BRANCH="jpeg-444-no-chroma-subsampling"

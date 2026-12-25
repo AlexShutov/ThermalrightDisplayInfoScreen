@@ -164,7 +164,7 @@ deploy/fresh_install.sh [целевая папка]
 
 Что делает (идемпотентно; понятно падает с диагностикой):
 
-- клонирует `https://github.com/AlexShutov/ThermalrightDisplayInfoScreen.git` с сабмодулями
+- клонирует `https://github.com/AlexShutov/HardwareScreen.git` с сабмодулями
   (`--recurse-submodules`) в `<target>/hardwarescreen`;
 - клонирует `https://github.com/AlexShutov/thermalright-trcc-linux.git` в `<target>/trcc`, переходит на
   ветку `module-overlay-on-top-of-theme` (после мержа апстрима 9.12.9 в ней уже есть JPEG 4:4:4: TurboJPEG и
@@ -181,7 +181,7 @@ deploy/fresh_install.sh [целевая папка]
 `.venv-trcc/.fresh_installed`).
 
 Готовый промпт для нового ИИ-агента на чистом компьютере — **`install_prompt.md`** в корне репозитория
-(его же клонирует свежая установка): склонировать `ThermalrightDisplayInfoScreen` с сабмодулями →
+(его же клонирует свежая установка): склонировать `HardwareScreen` с сабмодулями →
 `bash deploy/fresh_install.sh` → проверить `verify` (7 PASS).
 
 ## Грабли и как их обходит лаунчер
